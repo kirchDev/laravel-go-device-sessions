@@ -1,126 +1,199 @@
 <div align="center">
 
-# 🏗️ scaffold
+# 📱 laravel-go-device-sessions
 
-**The kirchDev baseline — everything a new repo should ship with on day one, nothing more**
+**Device-bound login sessions for [Laravel for Go](https://laravel.com/go/docs) — per-device "remember me" tokens, a "where am I signed in" list, and revoke/rename, on the same schema as [laravel-device-sessions](https://github.com/kirchDev/laravel-device-sessions).**
+
+[![Go Reference](https://pkg.go.dev/badge/github.com/kirchDev/laravel-go-device-sessions.svg)](https://pkg.go.dev/github.com/kirchDev/laravel-go-device-sessions)
+[![Release](https://img.shields.io/github/v/release/kirchDev/laravel-go-device-sessions?style=flat-square&color=4f46e5)](https://github.com/kirchDev/laravel-go-device-sessions/releases)
+[![Tests](https://img.shields.io/github/actions/workflow/status/kirchDev/laravel-go-device-sessions/ci.yml?branch=main&style=flat-square&label=tests)](https://github.com/kirchDev/laravel-go-device-sessions/actions/workflows/ci.yml)
+[![Go](https://img.shields.io/github/go-mod/go-version/kirchDev/laravel-go-device-sessions?style=flat-square&color=00add8)](go.mod)
+[![License: MIT](https://img.shields.io/github/license/kirchDev/laravel-go-device-sessions?style=flat-square&color=10b981)](LICENSE)
 
 </div>
 
 ---
 
-```bash
-gh repo create my-new-repo --template TitusKirch/scaffold
+```go
+devices, _ := devicesessions.From(r).List(r, auth.ID(r)) // every browser signed in, with masked IP, OS and last-seen
 ```
 
-That's it. Click **Use this template** (or use `gh`), edit a handful of placeholders, and the meta layer — lint, format, commit hooks, CI, CodeQL, Dependabot, release-please — is already wired up.
+That's it. Every remember-me login gets its own device row and token — without touching your login handlers.
 
-## 🚀 Setup
-
-After clicking **Use this template**:
-
-1. Clone your new repo.
-2. Replace the placeholders listed in [Customising the template](#-customising-the-template).
-3. Reset release-please as described in [Resetting release-please](#-resetting-release-please).
-4. `pnpm install` — Husky activates the hooks via the `prepare` script.
-5. Add your project code and ship the first commit:
-
-   ```bash
-   git commit -m "chore: initial commit from scaffold"
-   ```
-
-## ✨ What's in the box
-
-- **🟢 Node + pnpm pinned** — `.nvmrc` (Node 24), `pnpm-workspace.yaml` (pnpm 12 with sane defaults), `package.json` with `packageManager`.
-- **🧹 Lint & format via oxc** — `.oxlintrc.json`, `.oxfmtrc.json`, single `pnpm check` gate.
-- **🔷 TypeScript, no build step** — meta scripts and tool configs are `.ts`, run straight off Node 24's native type stripping; `tsconfig.json` + `pnpm typecheck`.
-- **🪝 Commit hooks** — Husky + `lint-staged` + `commitlint` enforcing Conventional Commits.
-- **🤖 Dependency PRs** — Dependabot (npm weekly, actions monthly) + `taze.config.ts` for interactive upgrades.
-- **🔁 release-please** — full workflow + config + manifest so the new repo can publish from its first commit.
-- **🛡️ GitHub workflows as calls** — six stubs pointing at central bodies in [`kirchDev/workflows`](https://github.com/kirchDev/workflows): CI, CodeQL, release-please, the promotion PR and the two queue workflows. 164 lines of trigger instead of a copied pipeline, and a central fix arrives by Dependabot bump.
-- **📋 Issue / PR templates** — bug report and feature request (`.yml` forms), questions routed to Discord, plus a PR checklist.
-- **📄 Standard meta** — `LICENSE`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`.
-- **🤖 Agent-ready** — `AGENTS.md`, `.tituskirch-skills.json`, baseline `.claude/settings.json` permissions, `pnpm skills:update` wiring.
-
-The actual project code can be anything — PHP, Go, Rust, Vue, plain shell. `scaffold` only owns the meta layer that sits on top.
-
-## 🤖 AI & skills
-
-Every repo from this template is agent-ready on day one:
-
-- **`AGENTS.md`** — one set of guidance for Claude Code and vendor-neutral agent tools (Codex, OpenCode, Cursor, Copilot). Claude Code reads it only while no `CLAUDE.md` sits beside or above it.
-- **`.claude/settings.json`** — baseline permissions: read-only git, `git push` and the `pnpm` check scripts are allowed; destructive git (force-push, `reset --hard`, `clean -f`, …) is denied.
-- **`.tituskirch-skills.json`** — configures the [TitusKirch skills](https://github.com/TitusKirch/skills) (commit, PR, issue, release, docs) per repo.
-
-Install the skill bundle, then keep project-scoped skills fresh:
+## 📦 Installation
 
 ```bash
-pnpm dlx skills add TitusKirch/skills   # add the bundle — npx / yarn dlx / bunx work too
-pnpm skills:update                       # refresh project-scoped skills
+go get github.com/kirchDev/laravel-go-device-sessions
 ```
 
-## 🧰 Customising the template
+List the package in `bootstrap/app.go` and wrap your users in `devicesessions.Users`. The package brings its settings, the migrations, the `device-sessions:prune` command and the `devicesessions.From(ctx)` service:
 
-Every file below references `TitusKirch/scaffold`, the maintainer's name, or the maintainer's email. Search-and-replace these to your repo's identity before the first push.
+```go
+import (
+	devicesessions "github.com/kirchDev/laravel-go-device-sessions"
+	laravel "go.laravel.com"
+)
 
-| File                                  | Replace                                                                          |
-| :------------------------------------ | :------------------------------------------------------------------------------- |
-| `package.json`                        | `name`, `description`, `homepage`, `bugs.url`, `repository.url`, `author`        |
-| `README.md`                           | Project title, tagline, hook snippet, every `TitusKirch/scaffold` link           |
-| `LICENSE`                             | Copyright year + holder                                                          |
-| `CODE_OF_CONDUCT.md`                  | Enforcement contact email                                                        |
-| `CONTRIBUTING.md`                     | Every `TitusKirch/scaffold` link, the development setup section                  |
-| `SECURITY.md`                         | Advisory URL, contact email, scope wording                                       |
-| `.github/ISSUE_TEMPLATE/*.yml`        | Generic as shipped. `config.yml` links questions/ideas/possible-bugs to the Discord forum — private repos without a forum drop that block; optionally add stack-specific version fields to `bug_report.yml` |
-| `.github/pull_request_template.md`    | Example commit message in the title hint                                         |
-| `release-please-config.json`          | `packages["."]["package-name"]`                                                  |
-| `AGENTS.md`                           | **Rewrite** for the new repo — scaffold-specific. Keep the name: a `CLAUDE.md` beside it stops Claude Code from reading it |
-| `docs/`                               | Explains the template's own defaults — keep while they hold, replace as the repo's own docs grow |
+func Options() laravel.Options {
+	return laravel.Options{
+		Packages: []laravel.Package{devicesessions.New()},
+		Users: []laravel.UserProvider{
+			laravel.Users[models.User](devicesessions.Users[models.User]{}), // was auth.ModelUsers
+		},
+		// ...
+	}
+}
+```
 
-> [!TIP]
-> A quick `grep -rn "TitusKirch/scaffold" .` catches every reference in one sweep.
+Then attach the tracking middleware to your authenticated routes:
+
+```go
+route.Middleware(auth.Authenticate{}, devicesessions.Track{}).Group(func(route *routing.Router) {
+	// ...authenticated routes
+})
+```
+
+That's the whole wiring: remember-me logins are now device-bound, and the device list fills itself. The migrations run with your own on the next `migrate`.
 
 > [!IMPORTANT]
-> **Private repo?** Three defaults are public-only. Delete `.github/workflows/codeql.yml` (CodeQL needs GitHub Advanced Security — free only on public repos), swap the MIT `LICENSE` + README footer for a proprietary notice with `package.json` `"license": "UNLICENSED"`, and drop the Discord `contact_links` block from `.github/ISSUE_TEMPLATE/config.yml`. Note too that the workflow bodies live in a **public** repository — a private repo can still call them, but the reverse is not true.
+> Set table names and key types (`DEVICE_SESSIONS_TABLE_*`, `DEVICE_SESSIONS_PRIMARY_KEY_TYPE`, `DEVICE_SESSIONS_USER_KEY_TYPE`) **before** you migrate — the migrations bake them into the schema, and the user key type must match your users table's key.
 
-## 🔁 Resetting release-please
+## ✨ Features
 
-`scaffold`'s manifest carries the template's own version, so a new repo resets it before its first release — release-please then proposes a first release PR after your first conventional commit on `main`:
+- **🔐 Device-bound remember-me** — `Users` binds each remember token to a device row and cookie instead of the users table's single `remember_token` column: one live token per device, rotated at every login.
+- **📋 "Where am I signed in"** — list active devices (OS, friendly name, masked IP, last seen), revoke one, revoke all others, or rename.
+- **🕵️ Privacy-respecting** — IP masking on by default (IPv4 → /24, IPv6 → /48), swappable through the `IPMasker` interface.
+- **🔌 Login-flow-agnostic** — works under any login handler; `BindDevice` bridges a two-factor step.
+- **🧩 Swappable collaborators** — name parsing, OS detection, cookie policy, IP masking, token hashing and device resolution are interfaces with sensible defaults.
+- **🧰 Configurable schema** — table names, the user foreign key and key types (`id` / `uuid` / `ulid`).
+- **📡 Event-driven** — `DeviceTouched` lets you react without the package assuming your schema.
+- **🔁 Shared database with laravel-device-sessions** — same tables, same migration names: a PHP and a Go application can share devices and tokens.
+
+## 📱 Managing devices
+
+The package ships **no routes** — every operation is a method on the service, so the response shape stays yours:
+
+```go
+s := devicesessions.From(r)
+userID := auth.ID(r)
+
+devices, err := s.List(r, userID)                        // active devices, last seen first
+ok, err := s.Revoke(r, userID, deviceID)                 // revoke one (+ its tokens)
+err = s.RevokeOthers(r, userID, devicesessions.CurrentDeviceID(r)) // keep only this device
+device, err := s.Rename(r, userID, deviceID, "Work laptop")
+```
+
+`devicesessions.CurrentDeviceID(r)` returns the device the request runs on, so you can flag "this device" in the list. `s.Device(r, userID, id)` returns a `DeviceNotFound` error that answers 404 for a device the user doesn't own.
+
+To sign out everywhere else, call `devicesessions.LogoutOtherDevices(r, password)` after confirming the password: it ends the other sessions through `auth.UpdatePassword` and revokes the other devices.
+
+## 🧩 Swappable collaborators
+
+Every host-facing behaviour is an interface on `Config` with a default implementation — replace any of them in `New`:
+
+```go
+devicesessions.New(func(cfg *devicesessions.Config) {
+	cfg.IPMasker = support.StrictIPMasker{}
+})
+```
 
 <details>
-<summary>The six reset steps</summary>
+<summary>All collaborators and their defaults</summary>
 
-1. **Manifest** — set `.release-please-manifest.json` to `{ ".": "0.0.0" }` and `package.json` `version` to `0.0.0` (`release-type: node` bumps both).
-2. **Changelog** — delete the inherited `CHANGELOG.md`.
-3. **Config** — update `release-please-config.json` → `packages["."]["package-name"]` to your repo name.
-4. **Workflow permissions** — in **Settings → Actions → General → Workflow permissions**, enable **Read and write permissions** so release-please can open its PR.
-5. **Tags & releases (optional)** — if you copied the repo with history, drop old tags:
-
-   ```bash
-   git tag -l | xargs -r git tag -d
-   ```
-
-   …and clear any stale entries on the GitHub **Releases** tab.
-
-6. **First commit** — push a Conventional Commit on `main` (`feat: …`, `fix: …`). release-please opens the initial release PR; merge it and your first tagged release ships.
+| `Config` field | Interface             | Default              | Controls                                |
+| :------------- | :-------------------- | :------------------- | :-------------------------------------- |
+| `Resolver`     | `DeviceResolver`      | `DefaultResolver`    | cookie → bootstrap cache → create flow  |
+| `DeviceNames`  | `DeviceNameResolver`  | `DefaultDeviceNames` | User-Agent → "Chrome on Windows"        |
+| `OSFamilies`   | `OSFamilyDetector`    | `DefaultOSFamilies`  | User-Agent → `OSFamily`                 |
+| `Cookies`      | `DeviceCookieFactory` | `CookieBuilder`      | device cookie name / lifetime / SameSite |
+| `IPMasker`     | `IPMasker`            | `DefaultIPMasker`    | IP minimisation (IPv4 /24, IPv6 /48)    |
+| `TokenHasher`  | `RememberTokenHasher` | `SHA256TokenHasher`  | at-rest token hashing                   |
 
 </details>
 
-## 💡 Why "scaffold" and not "template-\*"
+## 📡 Events and two-factor logins
 
-Single word, brandable, language-neutral. Future stack-specific templates can sit next to it as `scaffold-laravel`, `scaffold-nuxt`, etc.
+`Touch` dispatches `DeviceTouched` on a real (throttled) write — listen instead of patching the package, e.g. to stamp your own user column:
+
+```go
+Listeners: []laravel.Listener{
+	laravel.Listen(func(ctx context.Context, e devicesessions.DeviceTouched) error {
+		_, err := db.Table("users").WhereEq("id", e.UserID).Update(ctx, db.Values{"last_seen_at": date.Now(ctx)})
+		return err
+	}),
+},
+```
+
+Two built-in integrations:
+
+- **`OtherDeviceLogout`** → revokes all other devices of the user. `LogoutOtherDevices` dispatches it; on by default, toggle with `DEVICE_SESSIONS_EVENTS_ENABLED` and `DEVICE_SESSIONS_REVOKE_OTHER_DEVICES_ON_OTHER_DEVICE_LOGOUT`.
+- **Two-factor challenge** → call `devicesessions.BindDevice(r, userID)` where your flow knows the user but hasn't logged them in yet, so the remember token later binds to the same device. See [Bridge a two-factor flow](docs/2.guides/2.bridge-a-two-factor-flow.md).
+
+## 🧹 Pruning revoked devices
+
+Revoked devices are kept (audit/undo window), then pruned. The command ships **unscheduled** — add it to your schedule with `s.Command("device-sessions:prune").DailyAt("03:10")`:
+
+```bash
+laravel device-sessions:prune            # retention from DEVICE_SESSIONS_PRUNE_RETENTION_DAYS (180)
+laravel device-sessions:prune --days=90
+```
+
+## 🔁 Sharing a database with laravel-device-sessions
+
+The migrations carry the same names, tables, columns and indexes as [laravel-device-sessions](https://github.com/kirchDev/laravel-device-sessions)' for the same settings, and tokens are hashed the same way, so a device created by one application shows up in the other. The [guide](docs/2.guides/3.share-a-database-with-laravel-device-sessions.md) lists the settings to align and what each side's cookies can and can't do.
+
+## 🚨 Errors and startup checks
+
+`Device` returns `DeviceNotFound`, which answers **404**. A remember-me login or `BindDevice` on a route without the web group's `Bind` middleware returns `NotBound`, which answers **500** — that one is a setup mistake. Both pass through `web.Fail` as they are.
+
+`Register` checks every setting when the application starts — table and column names, key types, the cookie name, lifetimes, `SameSite=None` without `Secure` — so a typo stops the deploy instead of the first login.
+
+## ⚙️ Configuration
+
+Every setting has an environment variable; configure functions passed to `New` run after the environment and win.
+
+<details>
+<summary>All settings</summary>
+
+| Env                                                          | `Config` field                                 | Default                       |
+| :----------------------------------------------------------- | :--------------------------------------------- | :---------------------------- |
+| `DEVICE_SESSIONS_TABLE_USERS`                                | `Tables.Users`                                 | `users`                       |
+| `DEVICE_SESSIONS_TABLE_DEVICES`                              | `Tables.Devices`                               | `user_devices`                |
+| `DEVICE_SESSIONS_TABLE_REMEMBER_TOKENS`                      | `Tables.RememberTokens`                        | `user_device_remember_tokens` |
+| `DEVICE_SESSIONS_USER_FOREIGN_KEY`                           | `UserForeignKey`                               | `user_id`                     |
+| `DEVICE_SESSIONS_PRIMARY_KEY_TYPE`                           | `Keys.Primary`                                 | `id` (`uuid`, `ulid`)         |
+| `DEVICE_SESSIONS_USER_KEY_TYPE`                              | `Keys.User`                                    | `id` (`uuid`, `ulid`)         |
+| `DEVICE_SESSIONS_COOKIE_NAME`                                | `Cookie.Name`                                  | `device`                      |
+| `DEVICE_SESSIONS_COOKIE_LIFETIME`                            | `Cookie.Lifetime` (minutes)                    | `525600` (a year)             |
+| `DEVICE_SESSIONS_COOKIE_PATH`                                | `Cookie.Path`                                  | `/`                           |
+| `DEVICE_SESSIONS_COOKIE_SAME_SITE`                           | `Cookie.SameSite`                              | `lax` (`strict`, `none`)      |
+| `DEVICE_SESSIONS_COOKIE_SECURE`                              | `Cookie.Secure`                                | `false`: follows the session  |
+| `DEVICE_SESSIONS_COOKIE_HTTP_ONLY`                           | `Cookie.HTTPOnly`                              | `true`                        |
+| `DEVICE_SESSIONS_CACHE_STORE`                                | `Cache.Store`                                  | the default store             |
+| `DEVICE_SESSIONS_CACHE_KEY_PREFIX`                           | `Cache.KeyPrefix`                              | `device_sessions`             |
+| `DEVICE_SESSIONS_CACHE_BOOTSTRAP_TTL`                        | `Cache.BootstrapTTL` (seconds)                 | `60`                          |
+| `DEVICE_SESSIONS_CACHE_LAST_SEEN_THROTTLE`                   | `Cache.LastSeenThrottle` (seconds)             | `60`                          |
+| `DEVICE_SESSIONS_REMEMBER_LIFETIME`                          | `RememberLifetime` (minutes, `0` = never)      | `0`                           |
+| `DEVICE_SESSIONS_EVENTS_ENABLED`                             | `Events.Enabled`                               | `true`                        |
+| `DEVICE_SESSIONS_REVOKE_OTHER_DEVICES_ON_OTHER_DEVICE_LOGOUT` | `Events.RevokeOtherDevicesOnOtherDeviceLogout` | `true`                        |
+| `DEVICE_SESSIONS_PRUNE_RETENTION_DAYS`                       | `PruneRetentionDays`                           | `180`                         |
+
+</details>
+
+## 📚 Documentation
+
+How a device is bound, what a row records, and guides for a device list page, a two-factor bridge and a database shared with Laravel: [docs/](docs/index.md). The API reference is on [pkg.go.dev](https://pkg.go.dev/github.com/kirchDev/laravel-go-device-sessions).
 
 ## 🤝 Contributing
 
-PRs welcome. Conventional Commits required (enforced via commitlint). Husky runs the project's linters/formatters on `git commit`.
+PRs welcome — branch off and target `dev`. Conventional Commits required (enforced via commitlint); husky lints and formats on `git commit`. `go test ./...` runs the suite on in-memory SQLite, each test on its own application — no host app required. Setup and the full set of checks: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 > [!TIP]
-> Run `pnpm check:fix` before pushing — CI will catch what husky missed.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
+> Run `pnpm check:fix` (meta tooling) and `gofmt -s -w .` before pushing — CI will catch what husky missed.
 
 ## 🛣️ Versioning
 
-[Semantic Versioning](https://semver.org/) via [release-please](https://github.com/googleapis/release-please) — see [CHANGELOG.md](CHANGELOG.md).
+[Semantic Versioning](https://semver.org/) via [release-please](https://github.com/googleapis/release-please) — see [CHANGELOG.md](CHANGELOG.md). Laravel for Go is pre-1.0 as well, so a minor release of this module may follow a breaking `go.laravel.com` minor.
 
 ## 📄 License
 
