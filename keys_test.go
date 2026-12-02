@@ -3,6 +3,7 @@ package devicesessions_test
 import (
 	"net/url"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,15 +17,16 @@ import (
 
 var keyPatterns = map[string]*regexp.Regexp{
 	"uuid": regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`),
-	"ulid": regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{26}$`),
+	"ulid": regexp.MustCompile(`^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$`),
 }
 
-// makeKeyedUser creates a user keyed by keyType and returns its ID.
+// makeKeyedUser creates a user keyed by keyType and returns its ID. ULIDs are
+// written in lower case, as Laravel's HasUlids writes a users table's keys.
 func makeKeyedUser(t testing.TB, client *laraveltest.Client, keyType, email string) string {
 	t.Helper()
 	id := str.UUID7()
 	if keyType == "ulid" {
-		id = str.ULID()
+		id = strings.ToLower(str.ULID())
 	}
 	hashed, err := hash.Make(client.Context(), password)
 	if err != nil {

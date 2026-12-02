@@ -11,13 +11,18 @@ import (
 // query compares the key column with. It reports false for text that can't be
 // a key of this type, so a forged or stale cookie finds no row instead of
 // making PostgreSQL reject the query for a malformed integer or UUID.
+//
+// A text key keeps its case: Laravel writes ULIDs in upper case for some
+// tables and in lower case for others, such as users with HasUlids, and
+// SQLite and PostgreSQL text columns compare case-sensitively, so only the
+// stored spelling finds the row.
 func (k KeyType) bind(key string) (any, bool) {
 	key = strings.TrimSpace(key)
 	switch k {
 	case KeyUUID:
-		return strings.ToLower(key), isUUID(key)
+		return key, isUUID(key)
 	case KeyULID:
-		return strings.ToUpper(key), isULID(key)
+		return key, isULID(key)
 	default:
 		id, err := strconv.ParseInt(key, 10, 64)
 
