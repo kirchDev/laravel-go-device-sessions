@@ -27,6 +27,7 @@ A Go **library module**, not an app: device-bound login sessions for [Laravel fo
 - `RevokeOthers` with an empty current device does nothing. Keep it that way — an unknown device must never revoke every device.
 - The coupling to auth's `remember_web` cookie format (JSON `id`/`token`) is deliberate; a `go.laravel.com` upgrade that changes it breaks remember-me. The remember tests catch it.
 - The migrations keep laravel-device-sessions' names (`0001_01_01_<sequence>_<name>`), columns and fixed index names, so a shared database counts them as run. Don't rename them; a new migration takes the next sequence number.
+- `.golangci.yml` turns off staticcheck's SA4023 only, because it panics on cached facts for Go 1.27 generic methods. A lint panic after an edit is that bug; don't chase it in the code.
 - Errors the package returns carry a `StatusCode()`; don't return a bare `errors.New` from a public function where a typed error fits.
 - `laravel.ServicesOf` panics without an application scope: tests take their context from `client.Context()`.
 - Console output from `Info` and errors goes to stderr; assert it with `AssertErrorOutputContains`.
