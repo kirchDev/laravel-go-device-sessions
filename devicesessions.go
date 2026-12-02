@@ -125,7 +125,9 @@ func (s *DeviceSessions) Devices(ctx context.Context, userID string) ([]Device, 
 		return nil, err
 	}
 
-	return s.deviceQuery().WhereEq(s.cfg.UserForeignKey, user).OrderBy("created_at").OrderBy("id").Get[Device](ctx)
+	query := s.deviceQuery().WhereEq(s.cfg.UserForeignKey, user).OrderBy("created_at").OrderBy("id")
+
+	return query.Get[Device](ctx)
 }
 
 // List returns the user's active devices, the most recently seen first.
@@ -279,7 +281,9 @@ func (s *DeviceSessions) RememberTokens(ctx context.Context, deviceID string) ([
 		return nil, nil
 	}
 
-	return s.tokens().WhereEq("user_device_id", key).OrderBy("created_at").OrderBy("id").Get[RememberToken](ctx)
+	query := s.tokens().WhereEq("user_device_id", key).OrderBy("created_at").OrderBy("id")
+
+	return query.Get[RememberToken](ctx)
 }
 
 // Prune deletes the devices revoked at least days ago, with their remember
@@ -422,7 +426,9 @@ func (s *DeviceSessions) activeDevice(ctx context.Context, userID, deviceID stri
 }
 
 func (s *DeviceSessions) findDevice(ctx context.Context, deviceID string) (*Device, error) {
-	return firstOrNil(s.deviceQuery().WhereEq("id", s.deviceKeyOf(deviceID)).First[Device](ctx))
+	query := s.deviceQuery().WhereEq("id", s.deviceKeyOf(deviceID))
+
+	return firstOrNil(query.First[Device](ctx))
 }
 
 func firstOrNil(device Device, err error) (*Device, error) {
