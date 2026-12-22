@@ -10,7 +10,7 @@
 [![Go](https://img.shields.io/github/go-mod/go-version/kirchDev/laravel-go-device-sessions?style=flat-square&color=00add8)](go.mod)
 [![License: MIT](https://img.shields.io/github/license/kirchDev/laravel-go-device-sessions?style=flat-square&color=10b981)](LICENSE)
 
-**Looking for Laravel (PHP) or Laravel Rust?** → [laravel-device-sessions](https://github.com/kirchDev/laravel-device-sessions) · [laravel-rust-device-sessions](https://github.com/kirchDev/laravel-rust-device-sessions)
+**Looking for Laravel or Laravel for Rust?** → [laravel-device-sessions](https://github.com/kirchDev/laravel-device-sessions) · [laravel-rust-device-sessions](https://github.com/kirchDev/laravel-rust-device-sessions)
 
 </div>
 
@@ -195,7 +195,7 @@ PRs welcome — branch off and target `dev`. Conventional Commits required (enfo
 
 ## 🛣️ Versioning
 
-[Semantic Versioning](https://semver.org/) via [release-please](https://github.com/googleapis/release-please) — see [CHANGELOG.md](CHANGELOG.md). Laravel for Go is pre-1.0 as well, so a minor release of this module may follow a breaking `go.laravel.com` minor.
+[Semantic Versioning](https://semver.org/) via [bumpthis](https://github.com/kirchDev/bumpthis) — see [CHANGELOG.md](CHANGELOG.md). Laravel for Go is pre-1.0 as well, so a minor release of this module may follow a breaking `go.laravel.com` minor.
 
 ## 📄 License
 
