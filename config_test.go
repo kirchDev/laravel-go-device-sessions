@@ -106,7 +106,7 @@ func start(env map[string]string, configure ...func(cfg *devicesessions.Config))
 	_, err := laravel.New(laravel.Options{
 		Env:      config.NewEnv(env),
 		Drivers:  []db.Driver{sqlite.Driver},
-		Packages: []laravel.Package{devicesessions.New(configure...)},
+		Packages: []laravel.Package{devicesessions.New[User](configure...)},
 	})
 
 	return err
@@ -157,7 +157,7 @@ func TestInvalidSettingsStopTheApplication(t *testing.T) {
 }
 
 func TestRegisteringTwiceReadsTheSettingsAgain(t *testing.T) {
-	sessions := devicesessions.New()
+	sessions := devicesessions.New[User]()
 	for _, name := range []string{"first", "second"} {
 		_, err := laravel.New(laravel.Options{
 			Env:      config.NewEnv(map[string]string{"DATABASE_URL": "sqlite::memory:", "DEVICE_SESSIONS_COOKIE_NAME": name}),

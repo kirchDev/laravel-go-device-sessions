@@ -50,7 +50,7 @@ type Config struct {
 	// default, means a token never expires: only revoking its device or a new
 	// login on that device ends it.
 	RememberLifetime time.Duration
-	// Events configures the package's listener for [OtherDeviceLogout].
+	// Events configures the listeners that revoke a user's other devices.
 	Events Events
 	// PruneRetentionDays is how many days device-sessions:prune keeps a
 	// revoked device before it deletes it. DEVICE_SESSIONS_PRUNE_RETENTION_DAYS
@@ -144,13 +144,16 @@ type Cache struct {
 	LastSeenThrottle time.Duration
 }
 
-// Events configures the package's own listeners.
+// Events configures the listeners that revoke devices. The listeners that bind
+// a login to its device always run.
 type Events struct {
-	// Enabled turns the package's listeners on. DEVICE_SESSIONS_EVENTS_ENABLED
-	// sets it, on by default. Device tracking does not depend on it.
+	// Enabled turns these listeners on. DEVICE_SESSIONS_EVENTS_ENABLED sets
+	// it, on by default.
 	Enabled bool
 	// RevokeOtherDevicesOnOtherDeviceLogout revokes every other device of the
-	// user when [OtherDeviceLogout] is dispatched.
+	// user when auth logs the user out on their other devices: at
+	// auth.LogoutOtherDevices, at auth.UpdatePassword, and when the user turns
+	// two-factor authentication on or off.
 	// DEVICE_SESSIONS_REVOKE_OTHER_DEVICES_ON_OTHER_DEVICE_LOGOUT sets it, on
 	// by default.
 	RevokeOtherDevicesOnOtherDeviceLogout bool
