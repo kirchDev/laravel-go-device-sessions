@@ -1,5 +1,11 @@
 # Changelog
 
+# 0.2.0 (2026-12-29)
+
+## ⚠ BREAKING CHANGES
+
+- support Laravel for Go v0.7 (#23, [f901450](https://github.com/kirchdev/laravel-go-device-sessions/commit/f901450ed141a22a808c9d64a37b42b7871da051))
+
 ## 0.1.0 (2026-12-02)
 
 
