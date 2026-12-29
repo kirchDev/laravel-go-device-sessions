@@ -13,7 +13,7 @@ This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.
 
 ## Development setup
 
-Go 1.27+ (the module's `go` line), Node 24+ and pnpm 12 — pinned in `go.mod`, `.nvmrc` and `package.json`. Linting needs [golangci-lint](https://golangci-lint.run/) v2.
+Go 1.27+ (the module's `go` line), Node 26 (`engines` still allows 24+) and pnpm 12 — pinned in `go.mod`, `.nvmrc` and `package.json`. Linting needs [golangci-lint](https://golangci-lint.run/) v2.
 
 ```bash
 git clone https://github.com/kirchDev/laravel-go-device-sessions.git
@@ -24,7 +24,7 @@ go test ./...
 
 ## Checks
 
-The gate is `verify` in `.tituskirch-skills.json`:
+Run the following checks before pushing.
 
 ```bash
 pnpm check && test -z "$(gofmt -s -l .)" && go vet ./... && golangci-lint run && go test ./...

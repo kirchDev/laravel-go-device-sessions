@@ -38,7 +38,7 @@ import (
 
 func Options() laravel.Options {
 	return laravel.Options{
-		Packages: []laravel.Package{devicesessions.New()},
+		Packages: []laravel.Package{devicesessions.New[models.User]()},
 		Users: []laravel.UserProvider{
 			laravel.Users[models.User](devicesessions.Users[models.User]{}), // was auth.ModelUsers
 		},
@@ -46,6 +46,8 @@ func Options() laravel.Options {
 	}
 }
 ```
+
+`models.User` is the type your `auth.Session` has. It needs what the `User` model of a new application has: a `RememberToken *string` field that `AuthRememberToken` returns, and an `AuthIdentifier` that returns the primary key.
 
 Then attach the tracking middleware to your authenticated routes:
 
@@ -57,6 +59,8 @@ route.Middleware(auth.Authenticate{}, devicesessions.Track{}).Group(func(route *
 
 That's the whole wiring: remember-me logins are now device-bound, and the device list fills itself. The migrations run with your own on the next `migrate`.
 
+If your application turns on `m.StatefulAPI`, append `devicesessions.Session[models.User]{}` to the web group in place of `auth.Session[models.User]{}`. Laravel builds the API group's authentication itself, and without the wrapper an API call would make a remembered browser forget its login.
+
 > [!IMPORTANT]
 > Set table names and key types (`DEVICE_SESSIONS_TABLE_*`, `DEVICE_SESSIONS_PRIMARY_KEY_TYPE`, `DEVICE_SESSIONS_USER_KEY_TYPE`) **before** you migrate — the migrations bake them into the schema, and the user key type must match your users table's key.
 
@@ -65,7 +69,7 @@ That's the whole wiring: remember-me logins are now device-bound, and the device
 - **🔐 Device-bound remember-me** — `Users` binds each remember token to a device row and cookie instead of the users table's single `remember_token` column: one live token per device, rotated at every login.
 - **📋 "Where am I signed in"** — list active devices (OS, friendly name, masked IP, last seen), revoke one, revoke all others, or rename.
 - **🕵️ Privacy-respecting** — IP masking on by default (IPv4 → /24, IPv6 → /48), swappable through the `IPMasker` interface.
-- **🔌 Login-flow-agnostic** — works under any login handler; `BindDevice` bridges a two-factor step.
+- **🔌 Login-flow-agnostic** — works under any login handler, and with Laravel's own [two-factor authentication](https://laravel.com/go/docs/two-factor-authentication); `BindDevice` bridges a challenge step of your own.
 - **🧩 Swappable collaborators** — name parsing, OS detection, cookie policy, IP masking, token hashing and device resolution are interfaces with sensible defaults.
 - **🧰 Configurable schema** — table names, the user foreign key and key types (`id` / `uuid` / `ulid`).
 - **📡 Event-driven** — `DeviceTouched` lets you react without the package assuming your schema.
@@ -87,14 +91,14 @@ device, err := s.Rename(r, userID, deviceID, "Work laptop")
 
 `devicesessions.CurrentDeviceID(r)` returns the device the request runs on, so you can flag "this device" in the list. `s.Device(r, userID, id)` returns a `DeviceNotFound` error that answers 404 for a device the user doesn't own.
 
-To sign out everywhere else, call `devicesessions.LogoutOtherDevices(r, password)` after confirming the password: it ends the other sessions through `auth.UpdatePassword` and revokes the other devices.
+To sign out everywhere else, call `auth.LogoutOtherDevices(r, password)`: it checks the password and ends the other sessions, and the package revokes the other devices. Personal access tokens aren't devices: `Track` skips a request without a session.
 
 ## 🧩 Swappable collaborators
 
 Every host-facing behaviour is an interface on `Config` with a default implementation — replace any of them in `New`:
 
 ```go
-devicesessions.New(func(cfg *devicesessions.Config) {
+devicesessions.New[models.User](func(cfg *devicesessions.Config) {
 	cfg.IPMasker = support.StrictIPMasker{}
 })
 ```
@@ -126,10 +130,11 @@ Listeners: []laravel.Listener{
 },
 ```
 
-Two built-in integrations:
+The package listens to auth's own [events](https://laravel.com/go/docs/authentication#events) in turn:
 
-- **`OtherDeviceLogout`** → revokes all other devices of the user. `LogoutOtherDevices` dispatches it; on by default, toggle with `DEVICE_SESSIONS_EVENTS_ENABLED` and `DEVICE_SESSIONS_REVOKE_OTHER_DEVICES_ON_OTHER_DEVICE_LOGOUT`.
-- **Two-factor challenge** → call `devicesessions.BindDevice(r, userID)` where your flow knows the user but hasn't logged them in yet, so the remember token later binds to the same device. See [Bridge a two-factor flow](docs/2.guides/2.bridge-a-two-factor-flow.md).
+- **Signed out on the other devices** → revokes all other devices of the user: after `auth.LogoutOtherDevices`, `auth.UpdatePassword`, and turning two-factor authentication on or off. On by default, toggle with `DEVICE_SESSIONS_EVENTS_ENABLED` and `DEVICE_SESSIONS_REVOKE_OTHER_DEVICES_ON_OTHER_DEVICE_LOGOUT`.
+- **`auth.LogoutCurrentDevice`** → revokes this device's remember token.
+- **Two-factor challenge** → binds the device before the code is entered, so the completed login lands on the same device. For a challenge that isn't Laravel's, call `devicesessions.BindDevice(r, userID)` yourself. See [Bridge a two-factor flow](docs/2.guides/2.bridge-a-two-factor-flow.md).
 
 ## 🧹 Pruning revoked devices
 

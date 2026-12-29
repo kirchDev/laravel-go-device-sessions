@@ -5,7 +5,7 @@
 // Install the package in bootstrap/app.go, wrap the application's users in
 // [Users], and attach [Track] to the authenticated routes:
 //
-//	Packages: []laravel.Package{devicesessions.New()},
+//	Packages: []laravel.Package{devicesessions.New[models.User]()},
 //	Users:    []laravel.UserProvider{laravel.Users[models.User](devicesessions.Users[models.User]{})},
 //
 // Every remember-me login then gets a device row and a token of its own,
@@ -20,8 +20,8 @@ import (
 	"strings"
 
 	laravel "go.laravel.com"
+	"go.laravel.com/auth"
 	"go.laravel.com/cache"
-	"go.laravel.com/config"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/event"
@@ -34,17 +34,20 @@ import (
 // [From].
 type DeviceSessions struct {
 	configure []func(cfg *Config)
+	listeners func(cfg Config) []laravel.Listener
 	cfg       Config
 }
 
-// New returns the package. Each configure function changes the settings that
-// the package read from the environment:
+// New returns the package for the application's user type U, the type its
+// auth.Session has, whose authentication events the package listens to. Each
+// configure function changes the settings that the package read from the
+// environment:
 //
-//	devicesessions.New(func(cfg *devicesessions.Config) {
+//	devicesessions.New[models.User](func(cfg *devicesessions.Config) {
 //		cfg.IPMasker = strictMasker{}
 //	})
-func New(configure ...func(cfg *Config)) *DeviceSessions {
-	return &DeviceSessions{configure: configure}
+func New[U auth.Authenticatable](configure ...func(cfg *Config)) *DeviceSessions {
+	return &DeviceSessions{configure: configure, listeners: listenersFor[U]}
 }
 
 // From returns the DeviceSessions that ctx's application installed. It panics
@@ -54,8 +57,8 @@ func From(ctx context.Context) *DeviceSessions {
 }
 
 // Register installs the package: its settings, migrations, the prune command,
-// the [Bind] middleware at the end of the web group, and the listener for
-// [OtherDeviceLogout].
+// the [Bind] middleware at the end of the web group, and the listeners for
+// auth's events.
 func (s *DeviceSessions) Register(app *laravel.Registrar) error {
 	cfg := readConfig(app.Env())
 	for _, change := range s.configure {
@@ -73,9 +76,7 @@ func (s *DeviceSessions) Register(app *laravel.Registrar) error {
 	app.Middleware(func(m *laravel.Middleware) {
 		m.Web.Append(Bind{})
 	})
-	if cfg.Events.Enabled && cfg.Events.RevokeOtherDevicesOnOtherDeviceLogout {
-		app.Listeners(laravel.ListenAtDispatch(revokeOnOtherDeviceLogout))
-	}
+	app.Listeners(s.listeners(cfg)...)
 
 	return nil
 }
@@ -364,6 +365,18 @@ func (s *DeviceSessions) issueRememberToken(ctx context.Context, userID string, 
 	return device, err
 }
 
+// forgetToken revokes the active remember tokens of the user's device.
+func (s *DeviceSessions) forgetToken(ctx context.Context, userID, deviceID string) error {
+	device, err := s.activeDevice(ctx, userID, deviceID, true)
+	if err != nil || device == nil {
+		return err
+	}
+	now := date.Now(ctx)
+	_, err = s.tokens().WhereEq("user_device_id", s.deviceKeyOf(device.ID)).WhereNull("revoked_at").Update(ctx, db.Values{"revoked_at": now, "updated_at": now})
+
+	return err
+}
+
 // rememberedBy reports whether token is a live remember token of the user's
 // active web device deviceID. With stamp on, a match marks the token and the
 // device as used now.
@@ -387,7 +400,7 @@ func (s *DeviceSessions) rememberedBy(ctx context.Context, userID, deviceID, tok
 		WhereEq(devices+".type", TypeWeb).
 		WhereNull(devices + ".revoked_at").
 		Limit(1).
-		Pluck[string](ctx, tokens+".id")
+		Pluck[string](db.Writer(ctx), tokens+".id")
 	if err != nil || len(ids) == 0 || !stamp {
 		return len(ids) > 0, err
 	}
@@ -407,7 +420,8 @@ func (s *DeviceSessions) rememberedBy(ctx context.Context, userID, deviceID, tok
 
 // activeDevice returns the user's active device deviceID, or nil. With
 // webOnly on, it matches only the web devices the package binds through its
-// cookie.
+// cookie. It reads from the write connection, because a replica may not have a
+// device that the previous request created yet, which would create another.
 func (s *DeviceSessions) activeDevice(ctx context.Context, userID, deviceID string, webOnly bool) (*Device, error) {
 	user, err := s.userKey(userID)
 	if err != nil {
@@ -422,13 +436,13 @@ func (s *DeviceSessions) activeDevice(ctx context.Context, userID, deviceID stri
 		query = query.WhereEq("type", TypeWeb)
 	}
 
-	return firstOrNil(query.First[Device](ctx))
+	return firstOrNil(query.First[Device](db.Writer(ctx)))
 }
 
 func (s *DeviceSessions) findDevice(ctx context.Context, deviceID string) (*Device, error) {
 	query := s.deviceQuery().WhereEq("id", s.deviceKeyOf(deviceID))
 
-	return firstOrNil(query.First[Device](ctx))
+	return firstOrNil(query.First[Device](db.Writer(ctx)))
 }
 
 func firstOrNil(device Device, err error) (*Device, error) {
@@ -492,12 +506,11 @@ func (s *DeviceSessions) userKey(userID string) (any, error) {
 
 // cache returns the configured store, or else the application's default.
 func (s *DeviceSessions) cache(ctx context.Context) *cache.Cache {
-	name := s.cfg.Cache.Store
-	if name == "" {
-		name = config.From(ctx).Cache.Store
+	if name := s.cfg.Cache.Store; name != "" {
+		return cache.Use(name)
 	}
 
-	return cache.Named(ctx, name)
+	return cache.From(ctx)
 }
 
 // cacheKey joins the prefix, the key and its non-empty segments with colons.

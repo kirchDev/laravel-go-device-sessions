@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -22,8 +23,9 @@ const rememberCookie = "remember_web"
 //
 // [DeviceSessions.Register] appends it to the web group, after
 // StartSession, so it runs before the application's auth.Session, which the
-// application appends after every package's middleware. Removing it turns
-// device-bound remember-me off: [Users] then refuses to issue a token.
+// application appends after every package's middleware. API routes need
+// [Session] instead. Removing Bind turns device-bound remember-me off: [Users]
+// then refuses to issue a token.
 type Bind struct{}
 
 // Handle records the request for the rest of the pipeline and sets any queued
@@ -91,6 +93,31 @@ func (b *binding) visit() Visit {
 	return visit
 }
 
+// resolve finds or creates the user's device for the request and binds it.
+func (b *binding) resolve(ctx context.Context, userID string) (Device, error) {
+	s := From(ctx)
+	device, err := s.cfg.Resolver.ResolveOrCreate(ctx, userID, b.visit())
+	if err != nil {
+		return Device{}, err
+	}
+	b.bound(device.ID, s.cfg.Cookies.Make)
+
+	return device, nil
+}
+
+// issue makes token the one live remember token of the request's device. With
+// create off, it does nothing for a browser without a device.
+func (b *binding) issue(ctx context.Context, userID, token string, create bool) error {
+	s := From(ctx)
+	device, err := s.issueRememberToken(ctx, userID, b.visit(), token, create)
+	if err != nil || device == nil {
+		return err
+	}
+	b.bound(device.ID, s.cfg.Cookies.Make)
+
+	return nil
+}
+
 // sessionUser returns the user ID the session holds, or "".
 func (b *binding) sessionUser() string {
 	if b.session == nil {
@@ -127,10 +154,35 @@ func (b *binding) queuedCookie() *http.Cookie {
 	return b.queued
 }
 
+// Session is auth.Session for an application that turns on StatefulAPI, which
+// lets a browser call API routes with its cookies. Append it to the web group in
+// place of auth.Session:
+//
+//	m.Web.Append(devicesessions.Session[models.User]{})
+//	m.StatefulAPI = true
+//
+// Laravel builds the API group's authentication from the web group's session,
+// cookie and authentication middleware only, so it would leave [Bind] out. Auth
+// then finds no device for the remember cookie and makes the browser forget it.
+type Session[U auth.Authenticatable] struct {
+	auth.Session[U]
+}
+
+// APIGuard builds the application's API middleware with [Bind] in front of the
+// session's authentication. Laravel calls it when the application starts.
+func (m Session[U]) APIGuard(tokens bool, cookies web.Stack) (web.Middleware, reflect.Type) {
+	if len(cookies) > 0 {
+		cookies.Append(Bind{})
+	}
+
+	return m.Session.APIGuard(tokens, cookies)
+}
+
 // Track is the middleware that resolves the logged-in user's device on every
 // request, touches it (throttled), makes it the request's [CurrentDeviceID],
 // and sets the device cookie when the browser doesn't carry the right one. It
-// does nothing for a guest.
+// does nothing for a guest, or on a request without a session, such as one that a
+// personal access token authenticates: that client isn't a browser.
 //
 // The package doesn't add it anywhere: attach it to your authenticated
 // routes, after auth.Authenticate:
@@ -141,15 +193,17 @@ type Track struct{}
 // Handle tracks the request's device and runs next.
 func (Track) Handle(r *web.Request, next web.Next) *web.Response {
 	userID := auth.ID(r)
-	if userID == "" {
+	if userID == "" || !r.HasSession() {
 		return next(r)
 	}
 
 	s := From(r)
 	b := bindingOf(r)
-	visit := Visit{DeviceID: strings.TrimSpace(r.CookieValue(s.cfg.Cookie.Name)), UserAgent: r.UserAgent(), IP: r.IP()}
-	if r.HasSession() {
-		visit.SessionID = r.Session().ID()
+	visit := Visit{
+		DeviceID:  strings.TrimSpace(r.CookieValue(s.cfg.Cookie.Name)),
+		UserAgent: r.UserAgent(),
+		IP:        r.IP(),
+		SessionID: r.Session().ID(),
 	}
 
 	device, err := s.cfg.Resolver.ResolveOrCreate(r, userID, visit)
@@ -200,24 +254,18 @@ func CurrentDeviceID(ctx context.Context) string {
 }
 
 // BindDevice resolves the user's device for the request and queues its
-// cookie, for a login that stops before the user is logged in, such as at a
-// two-factor challenge. When the login completes with remember-me, the token
-// binds to the same device: through the cookie if the browser sent it back,
-// or else through the session's bootstrap cache entry.
+// cookie, for a login of your own that stops before the user is logged in. The
+// package calls it itself when auth starts its two-factor challenge. When the
+// login completes with remember-me, the token binds to the same device: through
+// the cookie if the browser sent it back, or else through the session's
+// bootstrap cache entry.
 //
-// It returns a [NotBound] error on a route without the web group's [Bind]
-// middleware.
+// It returns a [NotBound] error on a route without the [Bind] middleware.
 func BindDevice(r *web.Request, userID string) (Device, error) {
 	b := bindingOf(r)
 	if b == nil {
 		return Device{}, NotBound{Operation: "BindDevice"}
 	}
-	s := From(r)
-	device, err := s.cfg.Resolver.ResolveOrCreate(r, userID, b.visit())
-	if err != nil {
-		return Device{}, err
-	}
-	b.bound(device.ID, s.cfg.Cookies.Make)
 
-	return device, nil
+	return b.resolve(r, userID)
 }
