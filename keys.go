@@ -12,10 +12,10 @@ import (
 // a key of this type, so a forged or stale cookie finds no row instead of
 // making PostgreSQL reject the query for a malformed integer or UUID.
 //
-// A text key keeps its case: Laravel writes ULIDs in upper case for some
-// tables and in lower case for others, such as users with HasUlids, and
-// SQLite and PostgreSQL text columns compare case-sensitively, so only the
-// stored spelling finds the row.
+// A text key keeps its case: str.ULID writes lower case, but a row may hold an
+// upper-case ULID from an earlier version or from Laravel, and SQLite and
+// PostgreSQL text columns compare case-sensitively, so only the stored spelling
+// finds the row.
 func (k KeyType) bind(key string) (any, bool) {
 	key = strings.TrimSpace(key)
 	switch k {

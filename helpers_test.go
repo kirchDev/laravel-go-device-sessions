@@ -14,7 +14,6 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/db/sqlite"
-	"go.laravel.com/event"
 	"go.laravel.com/hash"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/routing"
@@ -43,6 +42,18 @@ type User struct {
 	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
+func (u User) AuthIdentifier() string    { return formatID(u.ID) }
+func (u User) AuthPassword() string      { return u.Password }
+func (u User) AuthRememberToken() string { return textOf(u.RememberToken) }
+
+func textOf(value *string) string {
+	if value == nil {
+		return ""
+	}
+
+	return *value
+}
+
 // usersTable creates the host application's users table, keyed by keyType.
 func usersTable(keyType string) db.Migration {
 	return db.Migration{Name: "0001_01_01_000000_create_users_table", Run: func(ctx context.Context) error {
@@ -59,6 +70,7 @@ func usersTable(keyType string) db.Migration {
 			table.String("email").Unique()
 			table.String("password")
 			table.RememberToken()
+			table.Text("two_factor").Nullable()
 			table.Timestamp("last_seen_at").Nullable()
 			table.Timestamps()
 		})
@@ -76,7 +88,10 @@ type UUIDUser struct {
 	UpdatedAt     time.Time
 }
 
-func (UUIDUser) TableName() string { return "users" }
+func (UUIDUser) TableName() string           { return "users" }
+func (u UUIDUser) AuthIdentifier() string    { return u.ID }
+func (u UUIDUser) AuthPassword() string      { return u.Password }
+func (u UUIDUser) AuthRememberToken() string { return textOf(u.RememberToken) }
 
 type ULIDUser struct {
 	ID            string
@@ -88,7 +103,10 @@ type ULIDUser struct {
 	UpdatedAt     time.Time
 }
 
-func (ULIDUser) TableName() string { return "users" }
+func (ULIDUser) TableName() string           { return "users" }
+func (u ULIDUser) AuthIdentifier() string    { return u.ID }
+func (u ULIDUser) AuthPassword() string      { return u.Password }
+func (u ULIDUser) AuthRememberToken() string { return textOf(u.RememberToken) }
 
 // newApp builds an application with the package installed, a users table,
 // auth.Session for User and the routes the tests drive. Each configure
@@ -101,33 +119,45 @@ func newApp(t testing.TB, configure []func(cfg *devicesessions.Config), with ...
 
 // newKeyedApp builds the application for a user type whose table, and the
 // package's own tables, are keyed by keyType.
-func newKeyedApp[U any](t testing.TB, keyType string, configure []func(cfg *devicesessions.Config), with ...laraveltest.Option) *laraveltest.Client {
+func newKeyedApp[U auth.Authenticatable](t testing.TB, keyType string, configure []func(cfg *devicesessions.Config), with ...laraveltest.Option) *laraveltest.Client {
 	t.Helper()
 
+	return startApp(t, appOptions[U](keyType, configure), with...)
+}
+
+// appOptions returns newKeyedApp's application, for a test to change before it
+// calls startApp. A laraveltest.Option is too late for a route or migration:
+// RefreshDatabase migrates an application built without it.
+func appOptions[U auth.Authenticatable](keyType string, configure []func(cfg *devicesessions.Config)) laravel.Options {
 	if keyType != "id" {
 		configure = append([]func(cfg *devicesessions.Config){func(cfg *devicesessions.Config) {
 			cfg.Keys.Primary = devicesessions.KeyType(keyType)
 			cfg.Keys.User = devicesessions.KeyType(keyType)
 		}}, configure...)
 	}
-	with = append([]laraveltest.Option{
-		laraveltest.Env(map[string]string{"DATABASE_URL": "sqlite::memory:"}),
-		laraveltest.RefreshDatabase,
-	}, with...)
 
-	return laraveltest.New(t, laravel.Options{
+	return laravel.Options{
 		Drivers:    []db.Driver{sqlite.Driver},
-		Packages:   []laravel.Package{devicesessions.New(configure...)},
+		Packages:   []laravel.Package{devicesessions.New[U](configure...)},
 		Users:      []laravel.UserProvider{laravel.Users[U](devicesessions.Users[U]{})},
 		Migrations: []db.Migration{usersTable(keyType)},
 		Middleware: func(m *laravel.Middleware, _ *config.Config) {
 			m.Web.Append(auth.Session[U]{})
 		},
 		Routes: laravel.Routes{Web: routes[U]},
-	}, with...)
+	}
 }
 
-func routes[U any](route *routing.Router, _ *config.Config) {
+func startApp(t testing.TB, options laravel.Options, with ...laraveltest.Option) *laraveltest.Client {
+	t.Helper()
+
+	return laraveltest.New(t, options, append([]laraveltest.Option{
+		laraveltest.Env(map[string]string{"DATABASE_URL": "sqlite::memory:"}),
+		laraveltest.RefreshDatabase,
+	}, with...)...)
+}
+
+func routes[U auth.Authenticatable](route *routing.Router, _ *config.Config) {
 	route.Post("/login", func(r *web.Request) *web.Response {
 		if err := auth.Attempt(r, r.FormValue("email"), r.FormValue("password"), r.FormValue("remember") == "1"); err != nil {
 			return web.Fail(err)
@@ -153,12 +183,12 @@ func routes[U any](route *routing.Router, _ *config.Config) {
 
 		return web.Text(device.ID)
 	})
-	route.Post("/dispatch-logout", func(r *web.Request) *web.Response {
-		if err := event.Dispatch(r, devicesessions.OtherDeviceLogout{UserID: r.FormValue("user")}); err != nil {
+	route.Post("/logout-here", func(r *web.Request) *web.Response {
+		if err := auth.LogoutCurrentDevice(r); err != nil {
 			return web.Fail(err)
 		}
 
-		return web.Text("dispatched")
+		return web.Text("logged out here")
 	})
 	route.Post("/rename-me", func(r *web.Request) *web.Response {
 		user, ok := any(r.User[U]()).(*User)
@@ -175,6 +205,13 @@ func routes[U any](route *routing.Router, _ *config.Config) {
 		}
 
 		return web.Text("saved")
+	})
+	route.Post("/untracked-logout-others", func(r *web.Request) *web.Response {
+		if err := auth.LogoutOtherDevices(r, r.FormValue("password")); err != nil {
+			return web.Fail(err)
+		}
+
+		return web.Text("others logged out")
 	})
 	route.Middleware(devicesessions.Track{}).Get("/tracked", func(r *web.Request) *web.Response {
 		return web.Text(devicesessions.CurrentDeviceID(r))
@@ -197,7 +234,7 @@ func routes[U any](route *routing.Router, _ *config.Config) {
 			return web.JSON(device)
 		})
 		route.Post("/logout-others", func(r *web.Request) *web.Response {
-			if err := devicesessions.LogoutOtherDevices(r, r.FormValue("password")); err != nil {
+			if err := auth.LogoutOtherDevices(r, r.FormValue("password")); err != nil {
 				return web.Fail(err)
 			}
 

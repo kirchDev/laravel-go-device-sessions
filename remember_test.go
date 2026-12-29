@@ -2,6 +2,7 @@ package devicesessions_test
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -285,5 +286,54 @@ func TestBindingATokenOutsideTheWebGroupFails(t *testing.T) {
 	var notBound devicesessions.NotBound
 	if !asError(err, &notBound) || notBound.StatusCode() != 500 {
 		t.Fatalf("UpdateRememberToken = %v, want a NotBound error", err)
+	}
+}
+
+func TestAPasswordResetFindsTheUserWithoutTheColumnsToken(t *testing.T) {
+	client := newApp(t, nil)
+	user := makeUser(t, client, "test@example.com")
+	if _, err := db.Table("users").Update(client.Context(), db.Values{"remember_token": "left-over"}); err != nil {
+		t.Fatal(err)
+	}
+	users := devicesessions.Users[User]{}
+
+	found, err := users.FindByEmail(client.Context(), user.Email)
+	if err != nil || found == nil || found.ID != user.ID || found.RememberToken != nil {
+		t.Fatalf("FindByEmail = %+v, %v, want user %d without a token", found, err, user.ID)
+	}
+	if missing, err := users.FindByEmail(client.Context(), "nobody@example.com"); err != nil || missing != nil {
+		t.Fatalf("FindByEmail of an unknown address = %v, %v, want nil, nil", missing, err)
+	}
+}
+
+func TestLoggingOutOfTheCurrentDeviceRevokesItsTokenOnly(t *testing.T) {
+	client := newApp(t, nil)
+	user := makeUser(t, client, "test@example.com")
+	laptop, phone := client.NewBrowser(), client.NewBrowser()
+	laptopRemember, laptopDevice := login(t, laptop, user)
+	phoneRemember, phoneDevice := login(t, phone, user)
+
+	laptop.Post("/logout-here", nil).AssertOK()
+
+	assertBody(t, returning(client, laptopRemember, laptopDevice).Get("/whoami").Body, "")
+	assertBody(t, returning(client, phoneRemember, phoneDevice).Get("/whoami").Body, idOf(user))
+	if device(t, client, idOf(user), laptopDevice).RevokedAt != nil {
+		t.Error("logging out revoked the device itself")
+	}
+}
+
+// Forgetful is a user type whose method never returns the token auth needs.
+type Forgetful struct{ User }
+
+func (Forgetful) TableName() string         { return "users" }
+func (Forgetful) AuthRememberToken() string { return "" }
+
+func TestAUserTypeThatCannotHoldATokenFailsTheRememberLogin(t *testing.T) {
+	client := newKeyedApp[Forgetful](t, "id", nil)
+	user := makeUser(t, client, "test@example.com")
+
+	res := client.Post("/login", url.Values{"email": {user.Email}, "password": {password}, "remember": {"1"}}).AssertStatus(500)
+	if res.Cause == nil || !strings.Contains(res.Cause.Error(), "RememberToken field") {
+		t.Fatalf("cause = %v, want it to name the RememberToken field", res.Cause)
 	}
 }
